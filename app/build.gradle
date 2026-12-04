@@ -1,0 +1,48 @@
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+android {
+	namespace 'com.margin.reader'
+	compileSdk 34
+	defaultConfig {
+		// A new app id, so it installs next to the old web/hybrid Margin (com.margin.pdfnotes).
+		applicationId 'com.margin.reader'
+		minSdk 22
+		targetSdk 34
+		versionCode 11
+		versionName '1.0'
+	}
+	signingConfigs {
+		// The same fixed debug key every build, so updates install over the old app and keep its data.
+		fixed {
+			storeFile rootProject.file('android-signing/debug.keystore')
+			storePassword 'android'
+			keyAlias 'androiddebugkey'
+			keyPassword 'android'
+		}
+	}
+	buildTypes {
+		debug { signingConfig signingConfigs.fixed }
+		release {
+			signingConfig signingConfigs.fixed
+			minifyEnabled false
+		}
+	}
+	compileOptions {
+		sourceCompatibility JavaVersion.VERSION_17
+		targetCompatibility JavaVersion.VERSION_17
+	}
+	kotlinOptions { jvmTarget = '17' }
+	splits {
+		abi {
+			// One APK for every device (the Fire HD 10 is arm64/armeabi-v7a).
+			enable false
+		}
+	}
+	lint { abortOnError false; checkReleaseBuilds false }
+}
+
+dependencies {
+	// MuPDF's Java bindings, the same version the hybrid app used. AGPL-3.0.
+	implementation 'com.artifex.mupdf:fitz:1.28.5'
+}

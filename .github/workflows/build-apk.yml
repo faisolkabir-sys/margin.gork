@@ -1,0 +1,42 @@
+name: Build Margin APK
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      # The runner already has the Android SDK. (android-actions/setup-android failed: it asks
+      # for the old "tools" package, which Google no longer offers.)
+      - name: Android SDK (already on the runner)
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK" > local.properties
+          SM=$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          echo "sdkmanager: $SM"
+          yes | "$SM" --licenses > /dev/null || true
+          "$SM" "platforms;android-34" "build-tools;34.0.0" || echo "Gradle will fetch what is missing"
+      - run: chmod +x gradlew && ./gradlew --no-daemon assembleRelease
+      - run: cp app/build/outputs/apk/release/app-release.apk Margin.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: margin-apk
+          path: Margin.apk
+      - name: Publish as the "latest" release (one download link for the tablet)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: Margin native (latest build)
+          body: "Built from ${{ github.sha }}. On the Fire tablet open this page in Silk and tap Margin.apk."
+          prerelease: true
+          make_latest: false
+          files: Margin.apk

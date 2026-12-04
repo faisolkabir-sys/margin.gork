@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+	android:installLocation="auto">
+
+	<!-- Only for saving screenshots to Pictures on Android 9 and older (the Fire HD 10). -->
+	<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+
+	<application
+		android:label="Margin"
+		android:icon="@drawable/ic_launcher"
+		android:largeHeap="true"
+		android:allowBackup="true"
+		android:theme="@style/MarginTheme">
+
+		<activity
+			android:name=".LibraryActivity"
+			android:exported="true"
+			android:launchMode="singleTask"
+			android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
+			<intent-filter>
+				<action android:name="android.intent.action.MAIN" />
+				<category android:name="android.intent.category.LAUNCHER" />
+			</intent-filter>
+		</activity>
+
+		<activity
+			android:name=".ReaderActivity"
+			android:exported="true"
+			android:launchMode="singleTop"
+			android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+			android:windowSoftInputMode="adjustResize">
+			<!-- "Open with Margin" from Files, Downloads, email ... -->
+			<intent-filter>
+				<action android:name="android.intent.action.VIEW" />
+				<category android:name="android.intent.category.DEFAULT" />
+				<category android:name="android.intent.category.BROWSABLE" />
+				<data android:scheme="content" />
+				<data android:scheme="file" />
+				<data android:mimeType="application/pdf" />
+			</intent-filter>
+		</activity>
+		<activity
+			android:name=".SettingsActivity"
+			android:exported="false"
+			android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+			android:windowSoftInputMode="adjustResize" />
+
+		<provider
+			android:name=".ShareProvider"
+			android:authorities="com.margin.reader.share"
+			android:exported="false"
+			android:grantUriPermissions="true" />
+	</application>
+</manifest>
