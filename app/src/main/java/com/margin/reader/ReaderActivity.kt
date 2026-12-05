@@ -4393,7 +4393,16 @@ class ReaderActivity : Activity(), PageScrollView.Listener, PageSlider.Listener 
 			button("Para gap") { v -> menu(v, "Paragraph spacing", listOf(0f, 3f, 5f, 8f, 12f, 16f).map { n -> Pair("${n.toInt()} pt") { paraGap = n; changed() } }) }
 			button("• List") { insertListPrefix(edit, "• "); changed() }
 			button("1. List") { insertListPrefix(edit, "1. "); changed() }
-			button("Spacing") { v -> menu(v, "Line spacing", listOf(1.0f, 1.15f, 1.3f, 1.5f, 1.75f, 2f).map { n -> Pair("${n}×") { lineMult = n; edit.setLineSpacing(0f, n); changed() }) }
+			button("Spacing") { v ->
+				menu(v, "Line spacing",
+					listOf(1.0f, 1.15f, 1.3f, 1.5f, 1.75f, 2f).map { n ->
+						Pair("${n}×") {
+							lineMult = n
+							edit.setLineSpacing(0f, n)
+							changed()
+						}
+					})
+			}
 			applyJustification(edit, modelAlign == 3)
 			edit.addTextChangedListener(object : android.text.TextWatcher {
 				var before: android.text.SpannedString? = null
