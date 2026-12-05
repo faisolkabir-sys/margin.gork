@@ -117,8 +117,7 @@ class SettingsActivity : Activity() {
 		/* ---------- notebooks ---------- */
 		body.addView(header("NOTEBOOKS"))
 		val nbc = card()
-		nbc.addView(Ui.text(c, "New notebook type", 14f).apply { setPadding(0, Ui.dp(c, 8f), 0, Ui.dp(c, 8f)) })
-		nbc.addView(segment(arrayOf("Text (.docx)", "Page (PDF)"), if (Store.newNotebookKind(c) == 0) 1 else 0) { Store.setNewNotebookKind(c, if (it == 0) 1 else 0) })
+		nbc.addView(Ui.text(c, "New notebooks use PDF pages. Older text notebooks remain available as legacy documents.", 13f, Ui.MUTED).apply { setPadding(0, Ui.dp(c, 8f), 0, Ui.dp(c, 8f)) })
 		nbc.addView(Ui.text(c, "Paper for new Page notebooks", 14f).apply { setPadding(0, Ui.dp(c, 12f), 0, Ui.dp(c, 8f)) })
 		nbc.addView(segment(Notebooks.PAPERS.toTypedArray(), Store.paper(c)) { Store.setPaper(c, it) })
 		nbc.addView(Ui.text(c, "A book's first notebook is suggested as", 14f).apply { setPadding(0, Ui.dp(c, 12f), 0, Ui.dp(c, 8f)) })
