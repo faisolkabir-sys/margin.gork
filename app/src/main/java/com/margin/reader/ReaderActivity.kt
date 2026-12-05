@@ -3857,7 +3857,7 @@ class ReaderActivity : Activity(), PageScrollView.Listener, PageSlider.Listener 
 				android.view.MotionEvent.ACTION_DOWN -> { dx = noteBox.translationX - ev.rawX; dy = noteBox.translationY - ev.rawY }
 				android.view.MotionEvent.ACTION_MOVE -> {
 					floatX = (ev.rawX + dx).coerceIn(0f, maxOf(0f, root.width - noteBox.width.toFloat()))
-					floatY = (ev.rawY + dy).coerceIn(topWrap.height.toFloat(), maxOf(topWrap.height.toFloat(), root.height - bottomBar.height - noteBox.height).toFloat())
+					floatY = (ev.rawY + dy).coerceIn(topWrap.height.toFloat(), maxOf(topWrap.height.toFloat(), (root.height - bottomBar.height - noteBox.height).toFloat()))
 					noteBox.translationX = floatX; noteBox.translationY = floatY
 					updateNotebookPageOffsets(); updateResizeHandlePositions()
 				}
