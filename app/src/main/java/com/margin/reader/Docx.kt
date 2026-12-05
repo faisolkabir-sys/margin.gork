@@ -279,7 +279,7 @@ object Docx {
 				var value = r.text
 				if (r.highlight != 0) value = "==$value=="
 				if (r.strike) value = "~~$value~~"
-				if (r.underline) value = "__$value__"
+				if (r.underline) value = "__${value}__"
 				if (r.italic) value = "*$value*"
 				if (r.bold) value = "**$value**"
 				sb.append(value)
