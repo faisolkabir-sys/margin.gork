@@ -276,8 +276,13 @@ object Docx {
 			}
 			if (p.listType == 1) sb.append("• ") else if (p.listType == 2) sb.append("1. ")
 			for (r in p.runs) {
-				if (r.bold) sb.append("**").append(r.text).append("**")
-				else sb.append(r.text)
+				var value = r.text
+				if (r.highlight != 0) value = "==$value=="
+				if (r.strike) value = "~~$value~~"
+				if (r.underline) value = "__$value__"
+				if (r.italic) value = "*$value*"
+				if (r.bold) value = "**$value**"
+				sb.append(value)
 			}
 			sb.append('\n')
 		}
@@ -287,7 +292,8 @@ object Docx {
 	/** Parses simple markdown-ish lines into structured Docx paras. */
 	fun fromPlain(text: String): Doc {
 		val doc = Doc()
-		for (raw in text.split('\n')) {
+		val token = Regex("(\\*\\*.*?\\*\\*|__.*?__|~~.*?~~|==.*?==|\\*.*?\\*)")
+		for (raw in text.split('\\n')) {
 			var line = raw
 			var style = "Body"
 			var listType = 0
@@ -296,25 +302,25 @@ object Docx {
 				line.startsWith("## ") -> { style = "Subheading"; line = line.removePrefix("## ") }
 				line.startsWith("• ") -> { listType = 1; line = line.removePrefix("• ") }
 				line.startsWith("- ") -> { listType = 1; line = line.removePrefix("- ") }
+				Regex("^\\\\d+\\\\. ").containsMatchIn(line) -> { listType = 2; line = line.replaceFirst(Regex("^\\\\d+\\\\. "), "") }
 			}
 			val runs = ArrayList<Run>()
-			// Split **bold** segments
-			var i = 0
-			while (i < line.length) {
-				val start = line.indexOf("**", i)
-				if (start < 0) {
-					runs.add(Run(text = line.substring(i)))
-					break
-				}
-				if (start > i) runs.add(Run(text = line.substring(i, start)))
-				val end = line.indexOf("**", start + 2)
-				if (end < 0) {
-					runs.add(Run(text = line.substring(start)))
-					break
-				}
-				runs.add(Run(text = line.substring(start + 2, end), bold = true))
-				i = end + 2
+			var pos = 0
+			for (m in token.findAll(line)) {
+				if (m.range.first > pos) runs.add(Run(text = line.substring(pos, m.range.first)))
+				val rawToken = m.value
+				val bold = rawToken.startsWith("**")
+				val italic = !bold && rawToken.startsWith("*")
+				val underline = rawToken.startsWith("__")
+				val strike = rawToken.startsWith("~~")
+				val highlight = rawToken.startsWith("==")
+				val marker = when { bold -> 2; underline || strike || highlight -> 2; italic -> 1; else -> 0 }
+				val value = if (marker > 0 && rawToken.length >= marker * 2) rawToken.substring(marker, rawToken.length - marker) else rawToken
+				runs.add(Run(text = value, bold = bold, italic = italic, underline = underline,
+					strike = strike, highlight = if (highlight) 0xFFFFD60A.toInt() else 0))
+				pos = m.range.last + 1
 			}
+			if (pos < line.length) runs.add(Run(text = line.substring(pos)))
 			if (runs.isEmpty()) runs.add(Run())
 			doc.paras.add(Para(style = style, listType = listType, runs = runs))
 		}
