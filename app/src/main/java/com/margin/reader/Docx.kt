@@ -213,7 +213,7 @@ object Docx {
 		val runRegex = Regex("<w:r(?:\\s[^>]*)?>(.*?)</w:r>", RegexOption.DOT_MATCHES_ALL)
 		val textRegex = Regex("<w:t[^>]*>(.*?)</w:t>", RegexOption.DOT_MATCHES_ALL)
 		fun decode(s: String) = s.replace("&lt;", "<").replace("&gt;", ">")
-			.replace("&quot;", "\\"").replace("&apos;", "'").replace("&amp;", "&")
+			.replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 		fun value(tag: String, attr: String, source: String): String? {
 			val m = Regex("<w:$tag\\b[^>]*\\bw:$attr=\\\"([^\\\"]+)\\\"").find(source)
 				?: Regex("<w:$tag\\b[^>]*\\bw:$attr='([^']+)'").find(source)
@@ -257,8 +257,8 @@ object Docx {
 				else -> "Body"
 			}
 			val listType = when {
-				pXml.contains("<w:numId w:val=\\"2\\"") -> 2
-				pXml.contains("<w:numId w:val=\\"1\\"") -> 1
+				pXml.contains("<w:numId w:val=\"2\"") -> 2
+				pXml.contains("<w:numId w:val=\"1\"") -> 1
 				else -> 0
 			}
 			doc.paras.add(Para(style = style, listType = listType, runs = runs))
@@ -293,7 +293,7 @@ object Docx {
 	fun fromPlain(text: String): Doc {
 		val doc = Doc()
 		val token = Regex("(\\*\\*.*?\\*\\*|__.*?__|~~.*?~~|==.*?==|\\*.*?\\*)")
-		for (raw in text.split('\\n')) {
+		for (raw in text.split('\n')) {
 			var line = raw
 			var style = "Body"
 			var listType = 0
@@ -302,7 +302,7 @@ object Docx {
 				line.startsWith("## ") -> { style = "Subheading"; line = line.removePrefix("## ") }
 				line.startsWith("• ") -> { listType = 1; line = line.removePrefix("• ") }
 				line.startsWith("- ") -> { listType = 1; line = line.removePrefix("- ") }
-				Regex("^\\\\d+\\\\. ").containsMatchIn(line) -> { listType = 2; line = line.replaceFirst(Regex("^\\\\d+\\\\. "), "") }
+				Regex("^\\d+\\. ").containsMatchIn(line) -> { listType = 2; line = line.replaceFirst(Regex("^\\d+\\. "), "") }
 			}
 			val runs = ArrayList<Run>()
 			var pos = 0
