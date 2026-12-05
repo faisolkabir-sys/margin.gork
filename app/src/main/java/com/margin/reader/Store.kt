@@ -637,8 +637,8 @@ object Store {
 	fun setDrawInput(ctx: Context, v: Int) = prefs(ctx).edit().putInt("drawInput", v.coerceIn(0, 2)).apply()
 
 	/** Default kind for a newly created notebook: 0 = Page (PDF), 1 = Text (.docx). Default Text. */
-	fun newNotebookKind(ctx: Context) = prefs(ctx).getInt("nbKind", 1)
-	fun setNewNotebookKind(ctx: Context, v: Int) = prefs(ctx).edit().putInt("nbKind", v.coerceIn(0, 1)).apply()
+	fun newNotebookKind(ctx: Context) = 0
+	fun setNewNotebookKind(ctx: Context, v: Int) = prefs(ctx).edit().putInt("nbKind", 0).apply()
 
 	/** Floating notebook size & position remembered across sessions (phone / tablet). */
 	fun floatingNbLeft(ctx: Context) = prefs(ctx).getFloat("fnbL", -1f)
