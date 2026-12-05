@@ -621,7 +621,6 @@ object Store {
 
 	fun libraryTab(ctx: Context) = prefs(ctx).getInt("tab", 0)
 	fun setLibraryTab(ctx: Context, t: Int) = prefs(ctx).edit().putInt("tab", t).apply()
-}
 
 	/* ---------- v1.1 phone layout & notebook options ---------- */
 
@@ -650,3 +649,4 @@ object Store {
 		prefs(ctx).edit().putFloat("fnbL", left).putFloat("fnbT", top).putFloat("fnbW", width).putFloat("fnbH", height).apply()
 	fun clearFloatingNb(ctx: Context) =
 		prefs(ctx).edit().remove("fnbL").remove("fnbT").remove("fnbW").remove("fnbH").apply()
+}

@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.Layout
 import android.text.TextUtils
 import android.text.style.BackgroundColorSpan
 import android.text.style.StyleSpan
@@ -916,6 +917,10 @@ class ReaderActivity : Activity(), PageScrollView.Listener, PageSlider.Listener 
 		private val on: Boolean get() = pages === v
 		override fun onPageChanged(page: Int) { if (on) this@ReaderActivity.onPageChanged(page) else if (v === notePages) noteNb?.page = page }
 		override fun onTap() { if (on) this@ReaderActivity.onTap() }
+		override fun onPageTap(page: Int, x: Float, y: Float) {
+			if (v === notePages && noteNb?.kind != Docx.KIND_TEXT) openNotebookTextEditor(page, x, y)
+			else if (on) this@ReaderActivity.onTap()
+		}
 		override fun onUserScroll() { if (on) this@ReaderActivity.onUserScroll() }
 		override fun onFirstPageShown() { if (v === mainPages) { if (on) this@ReaderActivity.onFirstPageShown() else loading.visibility = View.GONE } }
 		override fun onLink(link: PdfEngine.PLink) { if (on) this@ReaderActivity.onLink(link) }
@@ -940,6 +945,10 @@ class ReaderActivity : Activity(), PageScrollView.Listener, PageSlider.Listener 
 		slider.page = page
 		cur?.book?.page = page
 		updateSub()
+	}
+
+	override fun onPageTap(page: Int, x: Float, y: Float) {
+		onTap()
 	}
 
 	override fun onTap() {
@@ -3788,6 +3797,8 @@ class ReaderActivity : Activity(), PageScrollView.Listener, PageSlider.Listener 
 	private var noteFloat = false
 	private var floatX = Float.NaN
 	private var floatY = Float.NaN
+	private data class NbResizeHandle(val view: View, val horizontal: Int, val vertical: Int)
+	private val noteResizeHandles = ArrayList<NbResizeHandle>()
 	private val NOTE_COLOUR = 0xFF2F6F6A.toInt()
 
 	/** The book shown on the left (also while the notebook is active). */
@@ -3846,9 +3857,9 @@ class ReaderActivity : Activity(), PageScrollView.Listener, PageSlider.Listener 
 				android.view.MotionEvent.ACTION_DOWN -> { dx = noteBox.translationX - ev.rawX; dy = noteBox.translationY - ev.rawY }
 				android.view.MotionEvent.ACTION_MOVE -> {
 					floatX = (ev.rawX + dx).coerceIn(0f, maxOf(0f, root.width - noteBox.width.toFloat()))
-					floatY = (ev.rawY + dy).coerceIn(0f, maxOf(0f, root.height - noteBox.height.toFloat()))
+					floatY = (ev.rawY + dy).coerceIn(topWrap.height.toFloat(), maxOf(topWrap.height.toFloat(), root.height - bottomBar.height - noteBox.height).toFloat())
 					noteBox.translationX = floatX; noteBox.translationY = floatY
-					placeNotebookPane()
+					updateNotebookPageOffsets(); updateResizeHandlePositions()
 				}
 				android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
 					Store.setFloatingNb(this, floatX, floatY, noteBox.width.toFloat(), noteBox.height.toFloat())
@@ -3867,6 +3878,88 @@ class ReaderActivity : Activity(), PageScrollView.Listener, PageSlider.Listener 
 		noteBox.addView(grip, Ui.lp(Ui.dp(c, 14f), Ui.MATCH))
 		noteBox.addView(col, Ui.lp(0, Ui.MATCH, 1f))
 		root.addView(noteBox, FrameLayout.LayoutParams(Ui.dp(c, 320f), Ui.MATCH, Gravity.END))
+		// Floating mode has eight independent resize hit zones: four edges and four corners.
+		for (vertical in -1..1) for (horizontal in -1..1) {
+			if (horizontal == 0 && vertical == 0) continue
+			val handle = FrameLayout(c).apply {
+				setBackgroundColor(Color.TRANSPARENT)
+				isClickable = true
+				val mark = View(c).apply { setBackgroundColor(0x665B5953) }
+				val size = if (horizontal != 0 && vertical != 0) Ui.dp(c, 12f) else Ui.dp(c, 4f)
+				addView(mark, FrameLayout.LayoutParams(if (horizontal == 0) size else Ui.dp(c, 18f), if (vertical == 0) size else Ui.dp(c, 18f), Gravity.CENTER))
+			}
+			val item = NbResizeHandle(handle, horizontal, vertical)
+			handle.setOnTouchListener { _, ev -> resizeNotebook(item, ev) }
+			root.addView(handle, FrameLayout.LayoutParams(Ui.dp(c, 18f), Ui.dp(c, 18f)))
+			noteResizeHandles.add(item)
+		}
+	}
+
+	private fun resizeNotebook(handle: NbResizeHandle, ev: android.view.MotionEvent): Boolean {
+		if (!noteFloat || noteBox.visibility != View.VISIBLE) return false
+		val minW = Ui.dp(this, 240f).toFloat()
+		val minH = Ui.dp(this, 180f).toFloat()
+		val topLimit = topWrap.height.toFloat()
+		val bottomLimit = (root.height - bottomBar.height).toFloat()
+		when (ev.actionMasked) {
+			android.view.MotionEvent.ACTION_DOWN -> {
+				handle.view.tag = floatArrayOf(ev.rawX, ev.rawY, noteBox.width.toFloat(), noteBox.height.toFloat(), floatX, floatY)
+				return true
+			}
+			android.view.MotionEvent.ACTION_MOVE -> {
+				val start = handle.view.tag as? FloatArray ?: return true
+				val dx = ev.rawX - start[0]; val dy = ev.rawY - start[1]
+				var w = start[2]; var h = start[3]; var x = start[4]; var y = start[5]
+				if (handle.horizontal < 0) { w -= dx; x += dx } else if (handle.horizontal > 0) w += dx
+				if (handle.vertical < 0) { h -= dy; y += dy } else if (handle.vertical > 0) h += dy
+				val maxW = maxOf(minW, root.width - Ui.dp(this, 24f).toFloat())
+				val maxH = maxOf(minH, bottomLimit - topLimit - Ui.dp(this, 24f))
+				w = w.coerceIn(minW, maxW)
+				h = h.coerceIn(minH, maxH)
+				x = x.coerceIn(0f, maxOf(0f, root.width - w))
+				y = y.coerceIn(topLimit, maxOf(topLimit, bottomLimit - h))
+				floatX = x; floatY = y
+				val lp = noteBox.layoutParams as FrameLayout.LayoutParams
+				lp.width = w.toInt(); lp.height = h.toInt(); noteBox.layoutParams = lp
+				noteBox.translationX = x; noteBox.translationY = y
+				updateNotebookPageOffsets()
+				updateResizeHandlePositions()
+				return true
+			}
+			android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+				Store.setFloatingNb(this, floatX, floatY, noteBox.width.toFloat(), noteBox.height.toFloat())
+				updateResizeHandlePositions()
+				return true
+			}
+		}
+		return true
+	}
+
+	private fun updateNotebookPageOffsets() {
+		if (!::notePages.isInitialized || noteBox.visibility != View.VISIBLE) return
+		val a = IntArray(2); val b = IntArray(2)
+		root.getLocationInWindow(a); notePages.getLocationInWindow(b)
+		notePages.screenDx = (b[0] - a[0]).toFloat() - notePages.translationX
+		notePages.screenDy = (b[1] - a[1]).toFloat() - notePages.translationY
+	}
+
+	private fun updateResizeHandlePositions() {
+		if (noteResizeHandles.isEmpty()) return
+		val visible = noteFloat && noteBox.visibility == View.VISIBLE && !isPhone()
+		val left = noteBox.left + noteBox.translationX
+		val top = noteBox.top + noteBox.translationY
+		val right = left + noteBox.width
+		val bottom = top + noteBox.height
+		for (item in noteResizeHandles) {
+			item.view.visibility = if (visible) View.VISIBLE else View.GONE
+			if (!visible) continue
+			val size = if (item.horizontal != 0 && item.vertical != 0) Ui.dp(this, 24f) else Ui.dp(this, 18f)
+			val x = when (item.horizontal) { -1 -> left - size / 2f; 1 -> right - size / 2f; else -> (left + right - size) / 2f }
+			val y = when (item.vertical) { -1 -> top - size / 2f; 1 -> bottom - size / 2f; else -> (top + bottom - size) / 2f }
+			val lp = item.view.layoutParams as FrameLayout.LayoutParams
+			lp.width = size; lp.height = size; lp.leftMargin = x.toInt(); lp.topMargin = y.toInt(); lp.gravity = Gravity.TOP or Gravity.START
+			item.view.layoutParams = lp
+		}
 	}
 
 	/** Puts the notebook beside / below / over the book, or full-screen in Switch mode. */
@@ -3969,10 +4062,12 @@ class ReaderActivity : Activity(), PageScrollView.Listener, PageSlider.Listener 
 				mainPages.visibility = View.VISIBLE
 				val storedW = Store.floatingNbWidth(this)
 				val storedH = Store.floatingNbHeight(this)
-				val w = if (storedW > 0) storedW.toInt().coerceIn(Ui.dp(this, 200f), root.width - Ui.dp(this, 24f))
-					else (root.width * 0.46f).toInt()
-				val h = if (storedH > 0) storedH.toInt().coerceIn(Ui.dp(this, 160f), root.height - top - bottom - Ui.dp(this, 24f))
-					else (root.height * 0.62f).toInt()
+				val minW = Ui.dp(this, 240f)
+				val minH = Ui.dp(this, 180f)
+				val maxW = maxOf(minW, root.width - Ui.dp(this, 24f))
+				val maxH = maxOf(minH, root.height - top - bottom - Ui.dp(this, 24f))
+				val w = if (storedW > 0) storedW.toInt().coerceIn(minW, maxW) else (root.width * 0.46f).toInt().coerceIn(minW, maxW)
+				val h = if (storedH > 0) storedH.toInt().coerceIn(minH, maxH) else (root.height * 0.62f).toInt().coerceIn(minH, maxH)
 				if (lp.width != w || lp.height != h || lp.gravity != (Gravity.TOP or Gravity.START) || lp.topMargin != 0) {
 					lp.width = w; lp.height = h; lp.gravity = Gravity.TOP or Gravity.START; lp.topMargin = 0; lp.bottomMargin = 0
 					noteBox.layoutParams = lp
@@ -3993,12 +4088,8 @@ class ReaderActivity : Activity(), PageScrollView.Listener, PageSlider.Listener 
 			}
 		}
 		// Screen offsets for the notebook pages
-		if (open && noteBox.visibility == View.VISIBLE) {
-			val a = IntArray(2); val b = IntArray(2)
-			root.getLocationInWindow(a); notePages.getLocationInWindow(b)
-			notePages.screenDx = (b[0] - a[0]).toFloat() - notePages.translationX
-			notePages.screenDy = (b[1] - a[1]).toFloat() - notePages.translationY
-		}
+		if (open && noteBox.visibility == View.VISIBLE) updateNotebookPageOffsets()
+		updateResizeHandlePositions()
 	}
 
 	/** Makes the book (false) or the notebook (true) the side the tools and bars work on. */
@@ -4225,6 +4316,154 @@ class ReaderActivity : Activity(), PageScrollView.Listener, PageSlider.Listener 
 		} catch (t: Throwable) {
 			toast("Could not save text notebook: " + (t.message ?: t))
 		}
+	}
+
+	/** Open the editable text layer for a Margin-created PDF notebook page. */
+	private fun openNotebookTextEditor(page: Int, pageX: Float, pageY: Float) {
+		val d = noteDoc ?: return
+		val engine = d.engine ?: return
+		if (noteNb?.kind == Docx.KIND_TEXT) return
+		engine.notebookText(page) { raw ->
+			if (noteDoc !== d || d.engine !== engine) return@notebookText
+			val model = NotebookTextPage.Model.parse(raw)
+			val dialog = Dialog(this)
+			val shell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE) }
+			val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Ui.dp(this@ReaderActivity, 12f), 0, Ui.dp(this@ReaderActivity, 8f), 0); minimumHeight = Ui.dp(this@ReaderActivity, 48f); setBackgroundColor(Ui.PANEL) }
+			header.addView(Ui.text(this, "Notebook page ${page + 1}", 15f, Ui.INK, Ui.SANS_MEDIUM), Ui.lp(0, Ui.WRAP, 1f))
+			val undo = Ui.text(this, "Undo", 13f, Ui.ACCENT).apply { setPadding(Ui.dp(context, 10f), Ui.dp(context, 12f), Ui.dp(context, 10f), Ui.dp(context, 12f)) }
+			val redo = Ui.text(this, "Redo", 13f, Ui.ACCENT).apply { setPadding(Ui.dp(context, 10f), Ui.dp(context, 12f), Ui.dp(context, 10f), Ui.dp(context, 12f)) }
+			header.addView(undo); header.addView(redo)
+			val close = Ui.text(this, "Done", 14f, Ui.ACCENT, Ui.SANS_MEDIUM).apply { setPadding(Ui.dp(context, 12f), Ui.dp(context, 12f), Ui.dp(context, 12f), Ui.dp(context, 12f)) }
+			header.addView(close)
+			shell.addView(header)
+			val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Ui.GROUND); setPadding(Ui.dp(this@ReaderActivity, 4f), Ui.dp(this@ReaderActivity, 3f), Ui.dp(this@ReaderActivity, 4f), Ui.dp(this@ReaderActivity, 3f)) }
+			val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(bar) }
+			shell.addView(scroll, Ui.lp(Ui.MATCH, Ui.dp(this, 44f)))
+			val edit = RichEdit(this).apply {
+				setText(NotebookTextPage.fromHtml(model.html), TextView.BufferType.SPANNABLE)
+				setTextColor(Art.INK); textSize = model.size.toFloat(); typeface = Typeface.create(model.family, Typeface.NORMAL)
+				gravity = Gravity.TOP or Gravity.START; setBackgroundColor(Color.WHITE)
+				setPadding(Ui.dp(this@ReaderActivity, 28f), Ui.dp(this@ReaderActivity, 22f), Ui.dp(this@ReaderActivity, 28f), Ui.dp(this@ReaderActivity, 28f))
+				inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+				setLineSpacing(0f, model.lineMultiplier)
+			}
+			shell.addView(ScrollView(this).apply { addView(edit, Ui.lp(Ui.MATCH, Ui.WRAP)) }, Ui.lp(Ui.MATCH, 0, 1f))
+			val undoStack = ArrayList<android.text.SpannedString>()
+			val redoStack = ArrayList<android.text.SpannedString>()
+			var restoring = false
+			var modelFamily = model.family
+			var modelSize = model.size
+			var modelAlign = model.alignment
+			var lineMult = model.lineMultiplier
+			var paraGap = model.paragraphGap
+			var saveText = Runnable { }
+			var closing = false
+			fun remember() { undoStack.add(android.text.SpannedString(edit.text)); if (undoStack.size > 60) undoStack.removeAt(0); redoStack.clear() }
+			fun changed() { if (restoring) return; main.removeCallbacks(saveText); main.postDelayed(saveText, 850) }
+			fun applySpan(span: Any) {
+				val a = edit.selectionStart.coerceAtLeast(0); val b = edit.selectionEnd.coerceAtLeast(0)
+				if (b <= a) { toast("Select text first"); return }
+				remember(); edit.text.setSpan(span, a, b, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); changed()
+			}
+			fun button(label: String, action: (View) -> Unit) {
+				bar.addView(Ui.text(this, label, 13f, Ui.INK, Ui.SANS_MEDIUM).apply {
+					gravity = Gravity.CENTER; setPadding(Ui.dp(context, 10f), Ui.dp(context, 8f), Ui.dp(context, 10f), Ui.dp(context, 8f))
+					background = Ui.ripple(Ui.round(Ui.PANEL, Ui.dpf(context, 7f)), Ui.dpf(context, 7f)); setOnClickListener { action(it) }
+				}, Ui.lp(Ui.WRAP, Ui.MATCH))
+			}
+			fun menu(anchor: View, title: String, options: List<Pair<String, () -> Unit>>) {
+				val pop = PopupMenu(this, anchor); options.forEachIndexed { i, o -> pop.menu.add(0, i, i, o.first) }; pop.setOnMenuItemClickListener { options.getOrNull(it.itemId)?.second?.invoke(); true }; pop.show()
+			}
+			button("B") { applySpan(android.text.style.StyleSpan(Typeface.BOLD)) }
+			button("I") { applySpan(android.text.style.StyleSpan(Typeface.ITALIC)) }
+			button("U") { applySpan(android.text.style.UnderlineSpan()) }
+			button("S") { applySpan(android.text.style.StrikethroughSpan()) }
+			button("Font") { v -> menu(v, "Font", listOf(
+				Pair("Sans serif") { modelFamily = "sans-serif"; applySpan(android.text.style.TypefaceSpan("sans-serif")) },
+				Pair("Serif") { modelFamily = "serif"; applySpan(android.text.style.TypefaceSpan("serif")) },
+				Pair("Monospace") { modelFamily = "monospace"; applySpan(android.text.style.TypefaceSpan("monospace")) })) }
+			button("Size") { v -> menu(v, "Font size", listOf(12, 14, 16, 18, 20, 24, 28, 32, 36).map { n -> Pair("$n pt") { modelSize = n; applySpan(android.text.style.AbsoluteSizeSpan(n, true)) } }) }
+			button("Color") { v -> menu(v, "Text colour", listOf(Art.INK, Color.RED, Color.BLUE, 0xFF2E9E5B.toInt(), 0xFF7C3AED.toInt()).mapIndexed { i, c -> Pair(listOf("Black", "Red", "Blue", "Green", "Purple")[i]) { applySpan(android.text.style.ForegroundColorSpan(c)) } }) }
+			button("Highlight") { v -> menu(v, "Highlight", listOf(0xFFFFEB3B.toInt(), 0xFFB9F6CA.toInt(), 0xFFBBDEFB.toInt(), 0xFFFFCDD2.toInt()).mapIndexed { i, c -> Pair(listOf("Yellow", "Green", "Blue", "Pink")[i]) { applySpan(android.text.style.BackgroundColorSpan(c)) } }) }
+			button("Align") { v -> menu(v, "Paragraph alignment", listOf(
+				Pair("Left") { modelAlign = 0; alignParagraph(edit, Layout.Alignment.ALIGN_NORMAL); applyJustification(edit, false); changed() },
+				Pair("Center") { modelAlign = 1; alignParagraph(edit, Layout.Alignment.ALIGN_CENTER); applyJustification(edit, false); changed() },
+				Pair("Right") { modelAlign = 2; alignParagraph(edit, Layout.Alignment.ALIGN_OPPOSITE); applyJustification(edit, false); changed() },
+				Pair("Justified") { modelAlign = 3; alignParagraph(edit, Layout.Alignment.ALIGN_NORMAL); applyJustification(edit, true); changed() })) }
+			button("Para gap") { v -> menu(v, "Paragraph spacing", listOf(0f, 3f, 5f, 8f, 12f, 16f).map { n -> Pair("${n.toInt()} pt") { paraGap = n; changed() } }) }
+			button("• List") { insertListPrefix(edit, "• "); changed() }
+			button("1. List") { insertListPrefix(edit, "1. "); changed() }
+			button("Spacing") { v -> menu(v, "Line spacing", listOf(1.0f, 1.15f, 1.3f, 1.5f, 1.75f, 2f).map { n -> Pair("${n}×") { lineMult = n; edit.setLineSpacing(0f, n); changed() }) }
+			applyJustification(edit, modelAlign == 3)
+			edit.addTextChangedListener(object : android.text.TextWatcher {
+				var before: android.text.SpannedString? = null
+				override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) { if (!restoring) before = android.text.SpannedString(s ?: "") }
+				override fun onTextChanged(s: CharSequence?, start: Int, beforeCount: Int, count: Int) {}
+				override fun afterTextChanged(s: android.text.Editable?) { if (!restoring) { before?.let { undoStack.add(it); if (undoStack.size > 60) undoStack.removeAt(0) }; redoStack.clear(); changed() } }
+			})
+			fun restore(stackFrom: ArrayList<android.text.SpannedString>, stackTo: ArrayList<android.text.SpannedString>) {
+				if (stackFrom.isEmpty()) return
+				stackTo.add(android.text.SpannedString(edit.text)); val next = stackFrom.removeAt(stackFrom.lastIndex)
+				restoring = true; edit.setText(next, TextView.BufferType.SPANNABLE); edit.setSelection(edit.text.length); restoring = false; changed()
+			}
+			undo.setOnClickListener { restore(undoStack, redoStack) }
+			redo.setOnClickListener { restore(redoStack, undoStack) }
+			saveText = Runnable {
+				model.html = NotebookTextPage.toHtml(android.text.SpannedString(edit.text))
+				model.family = modelFamily; model.size = modelSize; model.alignment = modelAlign; model.lineMultiplier = lineMult; model.paragraphGap = paraGap
+				val bitmap = NotebookTextPage.render(this, model)
+				val bytes = java.io.ByteArrayOutputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out); out.toByteArray() }
+				bitmap.recycle()
+				engine.setNotebookTextPage(page, model.json(), bytes) { ok ->
+					if (ok && noteDoc === d) { notePages.refreshAll(); markDirty(d) }
+					else if (!ok) toast("Notebook text could not be saved")
+				}
+			}
+			close.setOnClickListener {
+				if (!closing) { closing = true; main.removeCallbacks(saveText); saveText.run() }
+				dialog.dismiss()
+			}
+			dialog.setOnDismissListener {
+				main.removeCallbacks(saveText)
+				if (!closing) { closing = true; saveText.run() }
+			}
+			dialog.setContentView(shell)
+			dialog.window?.setLayout(Ui.MATCH, Ui.MATCH)
+			dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+			dialog.show()
+			dialog.window?.setLayout(Ui.MATCH, Ui.MATCH)
+			edit.post {
+				val layout = edit.layout
+				if (layout != null && edit.text.isNotEmpty()) {
+					val line = ((pageY - 36f) / maxOf(18f, modelSize * 1.35f)).toInt().coerceIn(0, layout.lineCount - 1)
+					val x = ((pageX - 36f) / (Notebooks.W - 72f) * edit.width).coerceIn(0f, edit.width.toFloat())
+					edit.setSelection(layout.getOffsetForHorizontal(line, x))
+				}
+				edit.requestFocus()
+			}
+		}
+	}
+
+	private fun applyJustification(edit: EditText, justified: Boolean) {
+		if (android.os.Build.VERSION.SDK_INT >= 26) {
+			edit.justificationMode = if (justified) Layout.JUSTIFICATION_MODE_INTER_WORD else Layout.JUSTIFICATION_MODE_NONE
+		}
+	}
+
+	private fun alignParagraph(edit: EditText, alignment: Layout.Alignment) {
+		val text = edit.text ?: return
+		val a = edit.selectionStart.coerceAtLeast(0); val b = edit.selectionEnd.coerceAtLeast(a)
+		val start = text.toString().lastIndexOf('\n', (a - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
+		val end0 = text.toString().indexOf('\n', b.coerceAtMost(text.length))
+		val end = if (end0 < 0) text.length else end0 + 1
+		text.setSpan(android.text.style.AlignmentSpan.Standard(alignment), start, maxOf(start + 1, end), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+	}
+
+	private fun insertListPrefix(edit: EditText, prefix: String) {
+		val at = edit.selectionStart.coerceAtLeast(0)
+		val start = edit.text.toString().lastIndexOf('\n', (at - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
+		edit.text.insert(start, prefix)
+		edit.setSelection((at + prefix.length).coerceAtMost(edit.text.length))
 	}
 
 	private fun showNotebookPane() {

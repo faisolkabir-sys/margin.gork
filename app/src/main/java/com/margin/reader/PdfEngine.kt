@@ -871,6 +871,59 @@ class PdfEngine(private val ctx: Context) {
 		ui { dirty = true }
 	}
 
+	/** Read the editable Margin text model stored on a notebook PDF page (not an annotation). */
+	fun notebookText(page: Int, onDone: (String?) -> Unit) {
+		bg(P_VISIBLE) {
+			try {
+				val pg = load(page).page as? PDFPage ?: throw IllegalStateException("not a PDF page")
+				val value = try { pg.getObject().get("MgnTextModel").asString() } catch (_: Throwable) { null }
+				ui { onDone(value) }
+			} catch (t: Throwable) { log("notebook text read failed: $t"); ui { onDone(null) } }
+		}
+	}
+
+	/**
+	 * Replace the notebook's native page-content text layer. Text is drawn as a transparent image
+	 * XObject in the page Contents stream (never as a FreeText/text-box annotation); the editable
+	 * rich-text model is stored beside it in the PDF page dictionary.
+	 */
+	fun setNotebookTextPage(page: Int, model: String, png: ByteArray, onDone: (Boolean) -> Unit) {
+		edit(page, "Notebook text", { list, _ -> onDone(list != null) }) { pg ->
+			val p = pdf ?: throw IllegalStateException("not a PDF")
+			val pageObject = pg.getObject()
+			var resources = pageObject.get("Resources")
+			if (resources == null || resources.isNull) {
+				resources = p.newDictionary()
+				pageObject.put("Resources", resources)
+			}
+			var xobjects = resources.get("XObject")
+			if (xobjects == null || xobjects.isNull) {
+				xobjects = p.newDictionary()
+				resources.put("XObject", xobjects)
+			}
+			val image = com.artifex.mupdf.fitz.Image(png)
+			try { xobjects.put("MgnText", p.addImage(image)) } finally { image.destroy() }
+			val contents = "q\n" + fmt(Notebooks.W) + " 0 0 " + fmt(Notebooks.H) + " 0 0 cm /MgnText Do\nQ\n"
+			var layer = pageObject.get("MgnTextStream")
+			if (layer != null && !layer.isNull && layer.isStream()) {
+				layer.writeStream(contents)
+			} else {
+				layer = p.addStream(contents, null)
+				pageObject.put("MgnTextStream", layer)
+				val old = pageObject.get("Contents")
+				if (old == null || old.isNull) pageObject.put("Contents", layer)
+				else if (old.isArray()) old.push(layer)
+				else {
+					val all = p.newArray()
+					all.push(old); all.push(layer)
+					pageObject.put("Contents", all)
+				}
+			}
+			pageObject.put("MgnTextModel", model)
+			0
+		}
+	}
+
 	private fun rgbFloats(rgb: Int) = floatArrayOf(Color.red(rgb) / 255f, Color.green(rgb) / 255f, Color.blue(rgb) / 255f)
 
 	/** One undoable step (MuPDF's journal). */

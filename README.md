@@ -12,6 +12,9 @@ Push to GitHub (include the hidden `.github` folder). Actions → *Build Margin 
 *Margin native (latest build)* → `Margin.apk`. Every build uses the same key (`android-signing/debug.keystore`),
 so updates install over the old app and keep its data.
 
+## Project reference
+See [docs/PROJECT_REFERENCE.md](docs/PROJECT_REFERENCE.md) for the original handoff and ZIP references, active review branch, and latest successful APK build link.
+
 ## Reading
 - **Library**: Continue reading, Recent / Favourites / Folders, Open PDF, Settings (gear).
 - **Tabs** under the top bar; ＋ opens the picker, the Library or a recent PDF. Long-press a tab to close it or the others.

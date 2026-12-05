@@ -1,7 +1,7 @@
 name: Build Margin APK
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, fix/gradle-build-configuration]
   workflow_dispatch:
 permissions:
   contents: write
@@ -32,6 +32,7 @@ jobs:
           name: margin-apk
           path: Margin.apk
       - name: Publish as the "latest" release (one download link for the tablet)
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk

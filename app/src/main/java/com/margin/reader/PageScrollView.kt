@@ -39,6 +39,8 @@ class PageScrollView(ctx: Context) : View(ctx) {
 	interface Listener {
 		fun onPageChanged(page: Int)
 		fun onTap()
+		/** A tap on blank page content, with page-space coordinates. */
+		fun onPageTap(page: Int, x: Float, y: Float)
 		fun onUserScroll()
 		fun onFirstPageShown()
 		fun onLink(link: PdfEngine.PLink)
@@ -1526,6 +1528,10 @@ class PageScrollView(ctx: Context) : View(ctx) {
 			if (paged && zoom < 1.02f && tool == Tool.NONE) {
 				if (e.x < width * 0.22f) { pageBy(-1); return true }
 				if (e.x > width * 0.78f) { pageBy(1); return true }
+			}
+			if (pt != null && onPageArea(e.x, e.y)) {
+				listener?.onPageTap(pt.first, pt.second, pt.third)
+				return true
 			}
 			listener?.onTap()
 			return true

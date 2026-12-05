@@ -93,6 +93,7 @@ object Docx {
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+  <Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>
 </Types>""".toByteArray())
 			zos.closeEntry()
 
@@ -109,7 +110,19 @@ object Docx {
 			zos.write("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>
 </Relationships>""".toByteArray())
+			zos.closeEntry()
+
+			// word/numbering.xml: real bullet and decimal list definitions
+			zos.putNextEntry(ZipEntry("word/numbering.xml"))
+			zos.write("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>
+  <w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>
+  <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
+  <w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>
+</w:numbering>""".toByteArray())
 			zos.closeEntry()
 
 			// word/styles.xml (minimal)
@@ -142,7 +155,7 @@ object Docx {
 				else -> "Normal"
 			}
 			sb.append("<w:p><w:pPr><w:pStyle w:val=\"").append(styleId).append("\"/>")
-			if (p.listType == 1) sb.append("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>")
+			if (p.listType == 1 || p.listType == 2) sb.append("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"").append(if (p.listType == 2) 2 else 1).append("\"/></w:numPr>")
 			sb.append("</w:pPr>")
 			for (r in p.runs) {
 				sb.append("<w:r><w:rPr>")
@@ -156,8 +169,8 @@ object Docx {
 					sb.append("<w:color w:val=\"").append(hex).append("\"/>")
 				}
 				if (r.highlight != 0) {
-					// simple highlight mapping
-					sb.append("<w:highlight w:val=\"yellow\"/>")
+					val fill = String.format("%06X", r.highlight and 0xFFFFFF)
+					sb.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"").append(fill).append("\"/>")
 				}
 				sb.append("</w:rPr><w:t xml:space=\"preserve\">")
 				sb.append(escXml(r.text))
@@ -195,19 +208,47 @@ object Docx {
 	}
 
 	private fun parseDocumentXml(xml: String, doc: Doc) {
-		// Very lightweight parse: extract <w:t> text runs. Enough for Margin-created files.
-		val paraRegex = Regex("<w:p[ >].*?</w:p>", RegexOption.DOT_MATCHES_ALL)
+		// Parse paragraph/run properties as well as text; preserve the formatting we write.
+		val paraRegex = Regex("<w:p(?:\\s[^>]*)?>.*?</w:p>", RegexOption.DOT_MATCHES_ALL)
+		val runRegex = Regex("<w:r(?:\\s[^>]*)?>(.*?)</w:r>", RegexOption.DOT_MATCHES_ALL)
 		val textRegex = Regex("<w:t[^>]*>(.*?)</w:t>", RegexOption.DOT_MATCHES_ALL)
+		fun decode(s: String) = s.replace("&lt;", "<").replace("&gt;", ">")
+			.replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+		fun value(tag: String, attr: String, source: String): String? {
+			val m = Regex("<w:$tag\\b[^>]*\\bw:$attr=\\\"([^\\\"]+)\\\"").find(source)
+				?: Regex("<w:$tag\\b[^>]*\\bw:$attr='([^']+)'").find(source)
+			return m?.groupValues?.get(1)
+		}
 		for (pm in paraRegex.findAll(xml)) {
 			val pXml = pm.value
 			val runs = ArrayList<Run>()
-			for (tm in textRegex.findAll(pXml)) {
-				val text = tm.groupValues[1]
-					.replace("&amp;", "&")
-					.replace("&lt;", "<")
-					.replace("&gt;", ">")
-					.replace("&quot;", "\"")
-				runs.add(Run(text = text))
+			for (rm in runRegex.findAll(pXml)) {
+				val rXml = rm.groupValues[1]
+				val text = textRegex.findAll(rXml).joinToString("") { decode(it.groupValues[1]) }
+				if (text.isEmpty() && !rXml.contains("<w:drawing")) continue
+				val rp = Regex("<w:rPr>(.*?)</w:rPr>", RegexOption.DOT_MATCHES_ALL).find(rXml)?.groupValues?.get(1) ?: ""
+				val hex = value("color", "val", rp)
+				val size = value("sz", "val", rp)?.toIntOrNull()?.div(2) ?: 11
+				val fill = value("shd", "fill", rp)
+				val hi = value("highlight", "val", rp)
+				val highlight = when {
+					fill != null && fill.matches(Regex("[0-9A-Fa-f]{6}")) -> try { android.graphics.Color.parseColor("#$fill") } catch (_: Throwable) { 0 }
+					hi != null -> when (hi.lowercase()) {
+						"yellow" -> 0xFFFFD60A.toInt(); "green" -> 0xFF34C759.toInt()
+						"cyan" -> 0xFF4AA3FF.toInt(); "magenta" -> 0xFFFF5FA2.toInt()
+						else -> 0
+					}
+					else -> 0
+				}
+				runs.add(Run(text = text,
+					bold = Regex("<w:b(?:\\s|/|>)").containsMatchIn(rp),
+					italic = Regex("<w:i(?:\\s|/|>)").containsMatchIn(rp),
+					underline = Regex("<w:u(?:\\s|/|>)").containsMatchIn(rp) && value("u", "val", rp) != "none",
+					strike = Regex("<w:strike(?:\\s|/|>)").containsMatchIn(rp),
+					highlight = highlight, sizePt = size.coerceIn(6, 96),
+					color = hex?.takeIf { it.matches(Regex("[0-9A-Fa-f]{6}")) }?.let {
+						try { android.graphics.Color.parseColor("#$it") } catch (_: Throwable) { 0xFF1C1B19.toInt() }
+					} ?: 0xFF1C1B19.toInt()))
 			}
 			if (runs.isEmpty()) runs.add(Run())
 			val style = when {
@@ -215,7 +256,12 @@ object Docx {
 				pXml.contains("Heading2") -> "Subheading"
 				else -> "Body"
 			}
-			doc.paras.add(Para(style = style, runs = runs))
+			val listType = when {
+				pXml.contains("<w:numId w:val=\"2\"") -> 2
+				pXml.contains("<w:numId w:val=\"1\"") -> 1
+				else -> 0
+			}
+			doc.paras.add(Para(style = style, listType = listType, runs = runs))
 		}
 	}
 
@@ -228,10 +274,15 @@ object Docx {
 				"Heading" -> sb.append("# ")
 				"Subheading" -> sb.append("## ")
 			}
-			if (p.listType == 1) sb.append("• ")
+			if (p.listType == 1) sb.append("• ") else if (p.listType == 2) sb.append("1. ")
 			for (r in p.runs) {
-				if (r.bold) sb.append("**").append(r.text).append("**")
-				else sb.append(r.text)
+				var value = r.text
+				if (r.highlight != 0) value = "==$value=="
+				if (r.strike) value = "~~$value~~"
+				if (r.underline) value = "__${value}__"
+				if (r.italic) value = "*$value*"
+				if (r.bold) value = "**$value**"
+				sb.append(value)
 			}
 			sb.append('\n')
 		}
@@ -241,6 +292,7 @@ object Docx {
 	/** Parses simple markdown-ish lines into structured Docx paras. */
 	fun fromPlain(text: String): Doc {
 		val doc = Doc()
+		val token = Regex("(\\*\\*.*?\\*\\*|__.*?__|~~.*?~~|==.*?==|\\*.*?\\*)")
 		for (raw in text.split('\n')) {
 			var line = raw
 			var style = "Body"
@@ -250,25 +302,25 @@ object Docx {
 				line.startsWith("## ") -> { style = "Subheading"; line = line.removePrefix("## ") }
 				line.startsWith("• ") -> { listType = 1; line = line.removePrefix("• ") }
 				line.startsWith("- ") -> { listType = 1; line = line.removePrefix("- ") }
+				Regex("^\\d+\\. ").containsMatchIn(line) -> { listType = 2; line = line.replaceFirst(Regex("^\\d+\\. "), "") }
 			}
 			val runs = ArrayList<Run>()
-			// Split **bold** segments
-			var i = 0
-			while (i < line.length) {
-				val start = line.indexOf("**", i)
-				if (start < 0) {
-					runs.add(Run(text = line.substring(i)))
-					break
-				}
-				if (start > i) runs.add(Run(text = line.substring(i, start)))
-				val end = line.indexOf("**", start + 2)
-				if (end < 0) {
-					runs.add(Run(text = line.substring(start)))
-					break
-				}
-				runs.add(Run(text = line.substring(start + 2, end), bold = true))
-				i = end + 2
+			var pos = 0
+			for (m in token.findAll(line)) {
+				if (m.range.first > pos) runs.add(Run(text = line.substring(pos, m.range.first)))
+				val rawToken = m.value
+				val bold = rawToken.startsWith("**")
+				val italic = !bold && rawToken.startsWith("*")
+				val underline = rawToken.startsWith("__")
+				val strike = rawToken.startsWith("~~")
+				val highlight = rawToken.startsWith("==")
+				val marker = when { bold -> 2; underline || strike || highlight -> 2; italic -> 1; else -> 0 }
+				val value = if (marker > 0 && rawToken.length >= marker * 2) rawToken.substring(marker, rawToken.length - marker) else rawToken
+				runs.add(Run(text = value, bold = bold, italic = italic, underline = underline,
+					strike = strike, highlight = if (highlight) 0xFFFFD60A.toInt() else 0))
+				pos = m.range.last + 1
 			}
+			if (pos < line.length) runs.add(Run(text = line.substring(pos)))
 			if (runs.isEmpty()) runs.add(Run())
 			doc.paras.add(Para(style = style, listType = listType, runs = runs))
 		}
