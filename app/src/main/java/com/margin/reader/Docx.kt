@@ -40,6 +40,7 @@ object Docx {
 		var highlight: Int = 0,       // 0 = none, else ARGB
 		var sizePt: Int = 11,
 		var color: Int = 0xFF1C1B19.toInt(),
+		var fontFamily: String = "Arial",
 		var link: String? = null,     // hyperlink url or "book:p.N"
 		var imageId: String? = null,  // internal image reference
 	)
@@ -47,6 +48,9 @@ object Docx {
 	data class Para(
 		var style: String = "Body",   // Heading / Subheading / Body
 		var listType: Int = 0,        // 0 none, 1 bullet, 2 number
+		var alignment: String = "left", // left, center, right, justify
+		var lineSpacing: Float = 1f,
+		var paragraphSpacingPt: Float = 0f,
 		var runs: MutableList<Run> = ArrayList(),
 	)
 
@@ -156,6 +160,13 @@ object Docx {
 			}
 			sb.append("<w:p><w:pPr><w:pStyle w:val=\"").append(styleId).append("\"/>")
 			if (p.listType == 1 || p.listType == 2) sb.append("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"").append(if (p.listType == 2) 2 else 1).append("\"/></w:numPr>")
+			val jc = when (p.alignment.lowercase()) { "center" -> "center"; "right" -> "right"; "justify" -> "both"; else -> "left" }
+			sb.append("<w:jc w:val=\"").append(jc).append("\"/>")
+			if (p.lineSpacing != 1f || p.paragraphSpacingPt > 0f) {
+				val line = (p.lineSpacing.coerceIn(0.8f, 3f) * 240f).toInt()
+				val after = (p.paragraphSpacingPt.coerceIn(0f, 72f) * 20f).toInt()
+				sb.append("<w:spacing w:line=\"").append(line).append("\" w:lineRule=\"auto\" w:after=\"").append(after).append("\"/>")
+			}
 			sb.append("</w:pPr>")
 			for (r in p.runs) {
 				sb.append("<w:r><w:rPr>")
@@ -164,6 +175,7 @@ object Docx {
 				if (r.underline) sb.append("<w:u w:val=\"single\"/>")
 				if (r.strike) sb.append("<w:strike/>")
 				if (r.sizePt != 11) sb.append("<w:sz w:val=\"").append(r.sizePt * 2).append("\"/>")
+				if (r.fontFamily.isNotBlank()) sb.append("<w:rFonts w:ascii=\"").append(escXml(r.fontFamily)).append("\" w:hAnsi=\"").append(escXml(r.fontFamily)).append("\"/>")
 				if (r.color != 0xFF1C1B19.toInt()) {
 					val hex = String.format("%06X", r.color and 0xFFFFFF)
 					sb.append("<w:color w:val=\"").append(hex).append("\"/>")
@@ -229,6 +241,7 @@ object Docx {
 				val rp = Regex("<w:rPr>(.*?)</w:rPr>", RegexOption.DOT_MATCHES_ALL).find(rXml)?.groupValues?.get(1) ?: ""
 				val hex = value("color", "val", rp)
 				val size = value("sz", "val", rp)?.toIntOrNull()?.div(2) ?: 11
+				val fontFamily = value("rFonts", "ascii", rp) ?: value("rFonts", "hAnsi", rp) ?: "Arial"
 				val fill = value("shd", "fill", rp)
 				val hi = value("highlight", "val", rp)
 				val highlight = when {
@@ -245,7 +258,7 @@ object Docx {
 					italic = Regex("<w:i(?:\\s|/|>)").containsMatchIn(rp),
 					underline = Regex("<w:u(?:\\s|/|>)").containsMatchIn(rp) && value("u", "val", rp) != "none",
 					strike = Regex("<w:strike(?:\\s|/|>)").containsMatchIn(rp),
-					highlight = highlight, sizePt = size.coerceIn(6, 96),
+					highlight = highlight, sizePt = size.coerceIn(6, 96), fontFamily = fontFamily,
 					color = hex?.takeIf { it.matches(Regex("[0-9A-Fa-f]{6}")) }?.let {
 						try { android.graphics.Color.parseColor("#$it") } catch (_: Throwable) { 0xFF1C1B19.toInt() }
 					} ?: 0xFF1C1B19.toInt()))
@@ -256,12 +269,18 @@ object Docx {
 				pXml.contains("Heading2") -> "Subheading"
 				else -> "Body"
 			}
+			val pPr = Regex("<w:pPr>(.*?)</w:pPr>", RegexOption.DOT_MATCHES_ALL).find(pXml)?.groupValues?.get(1) ?: ""
+			val alignment = when (value("jc", "val", pPr)) { "center" -> "center"; "right" -> "right"; "both" -> "justify"; else -> "left" }
+			val spacingXml = Regex("<w:spacing\\b[^>]*/?>").find(pPr)?.value ?: ""
+			val lineSpacing = ((value("spacing", "line", spacingXml)?.toFloatOrNull() ?: 240f) / 240f).coerceIn(0.8f, 3f)
+			val paragraphSpacing = (value("spacing", "after", spacingXml)?.toFloatOrNull() ?: 0f) / 20f
 			val listType = when {
 				pXml.contains("<w:numId w:val=\"2\"") -> 2
 				pXml.contains("<w:numId w:val=\"1\"") -> 1
 				else -> 0
 			}
-			doc.paras.add(Para(style = style, listType = listType, runs = runs))
+			doc.paras.add(Para(style = style, listType = listType, alignment = alignment,
+				lineSpacing = lineSpacing, paragraphSpacingPt = paragraphSpacing, runs = runs))
 		}
 	}
 

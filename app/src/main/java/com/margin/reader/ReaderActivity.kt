@@ -4293,10 +4293,7 @@ class ReaderActivity : Activity(), PageScrollView.Listener, PageSlider.Listener 
 		}
 		m.menu.add(0, 12, 2, "Scribble…")
 		m.menu.add(0, 3, 3, "Save to tablet: PDF")
-		m.menu.add(0, 4, 4, "Save to tablet: pictures (PNG)")
-		m.menu.add(0, 5, 5, "Save to tablet: text (Markdown)")
-		m.menu.add(0, 6, 6, "Share PDF")
-		m.menu.add(0, 7, 7, "Share text")
+		m.menu.add(0, 6, 4, "Share PDF")
 		if (!isPhone()) {
 			m.menu.add(0, 8, 8, if (noteFloat) "Dock beside the book" else "Float over the book")
 			if (noteFloat) m.menu.add(0, 11, 9, "Reset size")
@@ -4310,10 +4307,7 @@ class ReaderActivity : Activity(), PageScrollView.Listener, PageSlider.Listener 
 				1 -> addNotebookPage()
 				2 -> deleteNotebookPage()
 				3 -> notebookReady { createFile(REQ_NB_PDF, "application/pdf", nb.name + ".pdf") }
-				4 -> notebookReady { try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_NB_PNG) } catch (_: Throwable) { toast("This device can't pick folders") } }
-				5 -> notebookReady { createFile(REQ_NB_TEXT, "text/markdown", nb.name + ".md") }
 				6 -> notebookReady { sharePdf(nb) }
-				7 -> notebookReady { notebookText(nb) { t -> Images.shareText(this, t, nb.name) } }
 				8 -> { noteFloat = !noteFloat; placeNotebookPane() }
 				9 -> askText("Rename notebook", "Name", nb.name) { s ->
 					nb.name = s; Store.putNotebook(this, nb); noteTitle.text = s
